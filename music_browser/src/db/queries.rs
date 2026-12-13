@@ -344,7 +344,9 @@ pub async fn list_songs(pool: &SqlitePool) -> Result<Vec<Song>, sqlx::Error> {
          LEFT JOIN albums a ON a.id = s.album_id \
          ORDER BY s.title"
     );
-    let rows = sqlx::query(&sql).fetch_all(pool).await?;
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .fetch_all(pool)
+        .await?;
 
     let mut songs = Vec::new();
     for row in &rows {
@@ -362,7 +364,10 @@ pub async fn get_song(pool: &SqlitePool, id: i64) -> Result<Option<Song>, sqlx::
          LEFT JOIN albums a ON a.id = s.album_id \
          WHERE s.id = ?"
     );
-    let row = sqlx::query(&sql).bind(id).fetch_optional(pool).await?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
 
     match row {
         Some(row) => {
@@ -1333,7 +1338,7 @@ pub async fn list_songs_by_workflow_state(
          WHERE s.workflow_state = ? \
          ORDER BY s.title"
     );
-    let rows = sqlx::query(&sql)
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(state.as_str())
         .fetch_all(pool)
         .await?;
@@ -1355,7 +1360,9 @@ pub async fn list_songs_in_live_sets(pool: &SqlitePool) -> Result<Vec<Song>, sql
          INNER JOIN live_set_songs lss ON lss.song_id = s.id \
          ORDER BY s.title"
     );
-    let rows = sqlx::query(&sql).fetch_all(pool).await?;
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .fetch_all(pool)
+        .await?;
 
     let mut songs = Vec::new();
     for row in &rows {
@@ -2396,7 +2403,7 @@ pub async fn list_journal_entries_visible(
          LIMIT ? OFFSET ?",
         journal_visibility_where(vis)
     );
-    let rows = sqlx::query(&sql)
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(limit_val)
         .bind(offset_val)
         .fetch_all(pool)
@@ -2415,7 +2422,9 @@ pub async fn count_journal_entries_visible(
         "SELECT COUNT(*) FROM journal_entries je WHERE {}",
         journal_visibility_where(vis)
     );
-    sqlx::query_scalar(&sql).fetch_one(pool).await
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_one(pool)
+        .await
 }
 
 pub async fn list_journal_entries(
