@@ -8,3 +8,4 @@ pocketbase/pb_data
 **/certs
 **/*.key
 mini-preflight.txt
+**/.env
