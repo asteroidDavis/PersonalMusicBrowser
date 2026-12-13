@@ -1070,7 +1070,7 @@ struct Fixture {
 }
 
 async fn insert_row(pool: &SqlitePool, sql: &str, binds: &[i64]) -> i64 {
-    let mut q = sqlx::query(sql);
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
     for b in binds {
         q = q.bind(*b);
     }
@@ -1372,9 +1372,9 @@ async fn create_group(h: &Harness) -> String {
 async fn mutation_applied(m: Mutation, fixture: &Fixture, h: &Harness) -> bool {
     match m {
         Mutation::RowDeleted(table) => {
-            let count: i64 = sqlx::query_scalar(&format!(
+            let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT COUNT(*) FROM {table} WHERE CAST(id AS TEXT) = ?"
-            ))
+            )))
             .bind(&fixture.id)
             .fetch_one(&h.pool)
             .await
@@ -1392,7 +1392,7 @@ async fn mutation_applied(m: Mutation, fixture: &Fixture, h: &Harness) -> bool {
                         .replace("{other}", &fixture.other),
                 );
             }
-            let mut q = sqlx::query_scalar::<_, i64>(&sql);
+            let mut q = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql));
             for v in values {
                 q = q.bind(v);
             }

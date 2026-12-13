@@ -162,7 +162,7 @@ async fn get(h: &Harness, path: &str, bearer: Option<&str>) -> (StatusCode, Stri
 }
 
 async fn insert_row(pool: &SqlitePool, sql: &str, binds: &[i64]) -> i64 {
-    let mut q = sqlx::query(sql);
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
     for b in binds {
         q = q.bind(*b);
     }

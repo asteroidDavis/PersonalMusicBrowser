@@ -379,9 +379,12 @@ async fn import_sqlite(
     let source_str = source_path.to_str().ok_or("Invalid source path")?;
 
     // Attach the source database
-    sqlx::query(&format!("ATTACH DATABASE '{}' AS src", source_str))
-        .execute(pool)
-        .await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "ATTACH DATABASE '{}' AS src",
+        source_str
+    )))
+    .execute(pool)
+    .await?;
 
     // Map of source table -> target table for simple name-based tables
     let simple_tables = vec![
@@ -392,9 +395,9 @@ async fn import_sqlite(
     ];
 
     for (table, unique_col) in &simple_tables {
-        let count_row = sqlx::query(&format!(
+        let count_row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT COUNT(*) as c FROM src.{table} WHERE {unique_col} NOT IN (SELECT {unique_col} FROM main.{table})"
-        ))
+        )))
         .fetch_one(pool)
         .await?;
         let count: i32 = count_row.get("c");
@@ -404,9 +407,11 @@ async fn import_sqlite(
             stats.songs_parsed += count as usize;
         } else if count > 0 {
             // Get column names from source
-            let col_rows = sqlx::query(&format!("PRAGMA src.table_info('{table}')"))
-                .fetch_all(pool)
-                .await?;
+            let col_rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "PRAGMA src.table_info('{table}')"
+            )))
+            .fetch_all(pool)
+            .await?;
             let cols: Vec<String> = col_rows
                 .iter()
                 .map(|r| r.get::<String, _>("name"))
@@ -414,11 +419,11 @@ async fn import_sqlite(
                 .collect();
             let col_list = cols.join(", ");
 
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO main.{table} ({col_list}) \
                  SELECT {col_list} FROM src.{table} \
                  WHERE {unique_col} NOT IN (SELECT {unique_col} FROM main.{table})"
-            ))
+            )))
             .execute(pool)
             .await?;
 
@@ -467,11 +472,11 @@ async fn import_sqlite(
             .collect::<Vec<_>>()
             .join(", ");
 
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO main.songs ({col_list}) \
              SELECT {col_list} FROM src.songs \
              WHERE title NOT IN (SELECT title FROM main.songs)"
-        ))
+        )))
         .execute(pool)
         .await?;
 
