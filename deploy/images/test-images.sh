@@ -14,6 +14,7 @@
 #   IMAGE_TAG             (default: dev) tag of the locally built images
 #   IMAGE_PREFIX          (default: "") e.g. a registry/owner prefix
 #   MUSIC_OPERATIONS_REF  (default: main) only used by the manifest scenario
+#   POCKETBASE_VERSION    (default: 0.38.0) only used by the manifest scenario
 
 set -euo pipefail
 
@@ -23,6 +24,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 IMAGE_TAG="${IMAGE_TAG:-dev}"
 IMAGE_PREFIX="${IMAGE_PREFIX:-}"
 MUSIC_OPERATIONS_REF="${MUSIC_OPERATIONS_REF:-main}"
+POCKETBASE_VERSION="${POCKETBASE_VERSION:-0.38.0}"
 
 MB_IMAGE="${IMAGE_PREFIX}music-browser:${IMAGE_TAG}"
 PB_IMAGE="${IMAGE_PREFIX}music-browser-pocketbase:${IMAGE_TAG}"
@@ -129,7 +131,8 @@ assert_dual_arch() { # oci_tar label
 
 build_oci() { # dockerfile dest
     docker buildx build --platform linux/amd64,linux/arm64 \
-        -f "$1" --output "type=oci,dest=$2" "$REPO_ROOT" >/dev/null
+        -f "$1" --build-arg "POCKETBASE_VERSION=$POCKETBASE_VERSION" \
+        --output "type=oci,dest=$2" "$REPO_ROOT" >/dev/null
 }
 
 run_manifest() {

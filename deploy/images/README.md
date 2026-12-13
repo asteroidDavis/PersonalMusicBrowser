@@ -9,7 +9,11 @@ Locally, `make images` builds only the host architecture with plain
 `docker build` (BuildKit — no `docker buildx` plugin needed). CI builds both
 `linux/amd64` and `linux/arm64` per-platform, runs `test-images.sh` against
 each, and separately verifies the dual-platform buildx build produces
-amd64+arm64 manifests (see `.github/workflows/ci.yml`). Rust is
+amd64+arm64 manifests (see `.github/workflows/ci.yml`). On pushes to `main`
+CI also publishes both images to `ghcr.io/asteroiddavis` tagged
+`<version>`, `<version>-<UTC timestamp>`, and `latest` (`music-browser`
+uses the latest git tag, `music-browser-pocketbase` the PocketBase
+version). Rust is
 cross-compiled on the build host (`FROM --platform=$BUILDPLATFORM`), so arm64
 builds don't run `cargo` under QEMU.
 
