@@ -11,4 +11,12 @@ ignore = [
   # needs a local attacker to plant a crafted DB + -wal pair; the app only opens its
   # own DATABASE_URL. Drop this once sqlx allows libsqlite3-sys >=0.39.
   "RUSTSEC-2026-0459",
+  # EXPIRES: 2027-02-01
+  # REASON: cookie 0.16.2 is forced by actix-csrf-middleware (secure-cookies feature,
+  # even in latest 0.9.0) and actix-test; neither offers a cookie-0.18 variant.
+  # The flaw only affects processes that fork() after initializing the nonce
+  # counter; actix-web is multi-threaded and never forks, so the app is not
+  # affected. The direct cookie dep is on 0.18.x. Drop this once actix
+  # crates allow cookie >=0.18.3.
+  "RUSTSEC-2026-0594",
 ]
