@@ -1,7 +1,6 @@
 # syntax=docker/dockerfile:1
 # Multi-arch image: music-browser + bulk-import, music_operations and repomix.
-#   docker buildx build --platform linux/amd64,linux/arm64 \
-#     -f deploy/images/music-browser.Dockerfile .
+#   docker build --platform linux/amd64 -f deploy/images/music-browser.Dockerfile .
 # Rust is cross-compiled on the build host (no QEMU for the slow part).
 # Export just the binaries with --target binaries --output type=local,dest=dist.
 

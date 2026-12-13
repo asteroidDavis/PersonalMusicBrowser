@@ -226,13 +226,46 @@ jobs:
         with: { name: timing-cpp-plugin-build, path: cpp-plugin-build.sec }
 
   # =========================================================================
+  # Container images — deploy/images/
+  # `images` builds each platform separately (docker build --load can only
+  # hold one arch) and runs the per-image smoke tests on it. `image-manifest`
+  # runs the literal dual-platform buildx build to an OCI archive and asserts
+  # each image's manifest lists both arches.
+  # =========================================================================
+  images:
+    name: Image build+test (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { platform: linux/amd64, arch: amd64 }
+          - { platform: linux/arm64, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3 # arm64 build stages + container runs
+      - name: build images (${{ matrix.platform }})
+        run: make images PLATFORMS=${{ matrix.platform }} IMAGE_TAG=ci-${{ matrix.arch }}
+      - name: smoke-test images
+        run: IMAGE_TAG=ci-${{ matrix.arch }} deploy/images/test-images.sh
+
+  image-manifest:
+    name: Dual-platform manifest check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: build dual-platform OCI archives + assert arches
+        run: deploy/images/test-images.sh manifest
+
+  # =========================================================================
   # Summary — download every `timing-*` artifact and render a rust-vs-c++
   # table into $GITHUB_STEP_SUMMARY.  Runs last; never fails the build.
   # =========================================================================
   summary:
     name: CI timing summary (rust vs c++)
     runs-on: ubuntu-latest
-    needs: [fmt, clippy, test, browser-test, security, cpp-format, cpp-core-tests]
+    needs: [fmt, clippy, test, browser-test, security, cpp-format, cpp-core-tests, images, image-manifest]
     if: always()
     steps:
       - uses: actions/download-artifact@v4

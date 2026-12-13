@@ -1,8 +1,7 @@
 # syntax=docker/dockerfile:1
 # PocketBase with the release zip checksum-verified at build time
 # (the k3d manifest downloads it at pod start instead).
-#   docker buildx build --platform linux/amd64,linux/arm64 \
-#     -f deploy/images/pocketbase.Dockerfile .
+#   docker build --platform linux/amd64 -f deploy/images/pocketbase.Dockerfile .
 ARG ALPINE_VERSION=3.20
 
 FROM alpine:${ALPINE_VERSION} AS fetch
