@@ -1,4 +1,4 @@
-.PHONY: backup ara-test ara-plugin ara-clean rust-clean rust-run rust-run-k3d pocketbase-cert pocketbase-run pocketbase-run-insecure pocketbase-run-k3d pocketbase-stop-k3d pocketbase-delete-k3d  mini-preflight
+.PHONY: backup ara-test ara-plugin ara-clean rust-clean rust-run rust-run-k3d pocketbase-cert pocketbase-run pocketbase-run-insecure pocketbase-run-k3d pocketbase-stop-k3d pocketbase-delete-k3d  mini-preflight images test-images release-binaries
 
 backup:
 	@BRANCH=$$(git rev-parse --abbrev-ref HEAD | sed 's/\//-/g') && \
@@ -85,3 +85,37 @@ mini-preflight:
 		rc=$$?; cat mini-preflight.txt.tmp; \
 		if [ $$rc -ne 0 ]; then echo "preflight over ssh failed (exit $$rc); kept the previous mini-preflight.txt"; rm -f mini-preflight.txt.tmp; exit $$rc; fi; \
 		mv mini-preflight.txt.tmp mini-preflight.txt && echo "Saved mini-preflight.txt"
+
+# Local image builds are single-arch `docker build` (BuildKit, no buildx
+# plugin needed). CI builds linux/amd64 and linux/arm64 per-platform and
+# verifies a dual-platform manifest; see .github/workflows/ci.yml.
+PLATFORMS ?= linux/$(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+IMAGE_PREFIX ?=
+IMAGE_TAG ?= dev
+MUSIC_OPERATIONS_REF ?= main
+images:
+	@if echo "$(PLATFORMS)" | grep -q ','; then \
+		echo "error: PLATFORMS must be a single platform for local 'docker build'."; \
+		echo "       Multi-arch builds are CI-only (.github/workflows/ci.yml)."; \
+		exit 2; \
+	fi
+	docker build --platform $(PLATFORMS) -f deploy/images/music-browser.Dockerfile \
+		--build-arg MUSIC_OPERATIONS_REF=$(MUSIC_OPERATIONS_REF) \
+		-t $(IMAGE_PREFIX)music-browser:$(IMAGE_TAG) .
+	docker build --platform $(PLATFORMS) -f deploy/images/pocketbase.Dockerfile \
+		-t $(IMAGE_PREFIX)music-browser-pocketbase:$(IMAGE_TAG) .
+
+# Build (if needed) then smoke-test each image's basic programs; one test case
+# per image, see deploy/images/test-images.sh.
+test-images: images
+	IMAGE_TAG='$(IMAGE_TAG)' IMAGE_PREFIX='$(IMAGE_PREFIX)' deploy/images/test-images.sh
+
+# Linux release tarballs + SHA256SUMS in dist/ (cross-compiled, no QEMU).
+release-binaries:
+	@rm -rf dist && mkdir -p dist
+	@for arch in amd64 arm64; do \
+		docker buildx build --platform linux/$$arch -f deploy/images/music-browser.Dockerfile \
+			--target binaries --output type=local,dest=dist/linux-$$arch . && \
+		tar -C dist/linux-$$arch -czf dist/music-browser-$(IMAGE_TAG)-linux-$$arch.tar.gz music-browser bulk-import || exit 1; \
+	done
+	@cd dist && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS

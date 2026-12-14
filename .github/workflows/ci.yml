@@ -226,13 +226,95 @@ jobs:
         with: { name: timing-cpp-plugin-build, path: cpp-plugin-build.sec }
 
   # =========================================================================
+  # Container images — deploy/images/
+  # `images` builds each platform separately (docker build --load can only
+  # hold one arch) and runs the per-image smoke tests on it. `image-manifest`
+  # runs the literal dual-platform buildx build to an OCI archive and asserts
+  # each image's manifest lists both arches.
+  # =========================================================================
+  images:
+    name: Image build+test (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { platform: linux/amd64, arch: amd64 }
+          - { platform: linux/arm64, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3 # arm64 build stages + container runs
+      - name: build images (${{ matrix.platform }})
+        run: make images PLATFORMS=${{ matrix.platform }} IMAGE_TAG=ci-${{ matrix.arch }}
+      - name: smoke-test images
+        run: IMAGE_TAG=ci-${{ matrix.arch }} deploy/images/test-images.sh
+
+  image-manifest:
+    name: Dual-platform manifest check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: build dual-platform OCI archives + assert arches
+        run: deploy/images/test-images.sh manifest
+
+  # Publishes both images to ghcr.io/asteroiddavis, but only after the
+  # per-arch smoke tests pass (needs: images). The --push build is a fresh
+  # cold build; type=gha cache keeps later main runs warm.
+  publish:
+    name: Publish images to ghcr.io (main only)
+    runs-on: ubuntu-latest
+    needs: [images, image-manifest]
+    if: github.ref == 'refs/heads/main' ||
+      contains(github.event.pull_request.labels.*.name, 'build-images')
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # git describe needs tags for the image version
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: compute image tags
+        id: tags
+        run: |
+          VER="$(git describe --tags --abbrev=0 | sed 's/^v//')"
+          TS="$(date -u +%Y%m%dT%H%M%SZ)"
+          MB=ghcr.io/asteroiddavis/music-browser
+          PB=ghcr.io/asteroiddavis/music-browser-pocketbase
+          {
+            echo "MB=-t $MB:$VER -t $MB:$VER-$TS -t $MB:latest"
+            echo "PB=-t $PB:$POCKETBASE_VERSION -t $PB:$POCKETBASE_VERSION-$TS -t $PB:latest"
+          } >> "$GITHUB_OUTPUT"
+      - name: build + push images
+        run: |
+          docker buildx build --platform linux/amd64,linux/arm64 --push \
+            --cache-to type=gha,mode=max,scope=music-browser \
+            --cache-from type=gha,scope=music-browser \
+            -f deploy/images/music-browser.Dockerfile \
+            --build-arg MUSIC_OPERATIONS_REF=main \
+            ${{ steps.tags.outputs.MB }} .
+          docker buildx build --platform linux/amd64,linux/arm64 --push \
+            --cache-to type=gha,mode=max,scope=music-browser-pocketbase \
+            --cache-from type=gha,scope=music-browser-pocketbase \
+            -f deploy/images/pocketbase.Dockerfile \
+            --build-arg POCKETBASE_VERSION=${{ env.POCKETBASE_VERSION }} \
+            ${{ steps.tags.outputs.PB }} .
+
+  # =========================================================================
   # Summary — download every `timing-*` artifact and render a rust-vs-c++
   # table into $GITHUB_STEP_SUMMARY.  Runs last; never fails the build.
   # =========================================================================
   summary:
     name: CI timing summary (rust vs c++)
     runs-on: ubuntu-latest
-    needs: [fmt, clippy, test, browser-test, security, cpp-format, cpp-core-tests]
+    needs: [fmt, clippy, test, browser-test, security, cpp-format, cpp-core-tests, images, image-manifest, publish]
     if: always()
     steps:
       - uses: actions/download-artifact@v4
