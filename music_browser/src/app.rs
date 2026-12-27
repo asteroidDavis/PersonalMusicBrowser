@@ -292,6 +292,13 @@ struct FileView {
     description: String,
 }
 
+impl FileView {
+    fn is_web_url(&self) -> bool {
+        url::Url::parse(&self.path)
+            .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
+    }
+}
+
 #[derive(Template)]
 #[template(path = "practice.html")]
 struct PracticeTemplate {

@@ -25,13 +25,11 @@
 //! this test is skipped with a note rather than failing, so it doesn't
 //! block unrelated local development.
 //!
-//! This currently covers only the most basic case from issue #40 (opening a
-//! text-note-style lead sheet link in a new tab); other file/link behaviors
-//! from #40 should extend this test module rather than duplicating its
-//! server/browser setup.
+//! The in-process test for #40 checks which files become links on both
+//! pages without a WebDriver or access to any of the linked resources.
 
 use actix_csrf_middleware::{CsrfMiddleware, CsrfMiddlewareConfig};
-use actix_web::{web, App, HttpServer};
+use actix_web::{test, web, App, HttpServer};
 use music_browser::app;
 use music_browser::auth::AuthConfig;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -127,7 +125,7 @@ macro_rules! require_browser_or_skip {
 /// Spin up a temp SQLite DB (migrated) seeded with one song, "Be Nothing",
 /// that has a `lead_sheet` file pointing at the real OneDrive URL from issue
 /// #65's linked resource.
-async fn seed_test_db() -> (SqlitePool, NamedTempFile) {
+async fn seed_test_db() -> (SqlitePool, NamedTempFile, i64) {
     let tmp = NamedTempFile::new().expect("failed to create temp db file");
     let db_path = tmp.path().to_str().unwrap().to_string();
     let url = format!("sqlite:{db_path}");
@@ -167,15 +165,16 @@ async fn seed_test_db() -> (SqlitePool, NamedTempFile) {
     .await
     .expect("failed to insert song file");
 
-    (pool, tmp)
+    (pool, tmp, song_id)
 }
 
-/// Start a real music-browser server (a real TCP listener, not the
-/// in-process `actix_web::test` harness) on an OS-assigned port, and return
-/// its base URL. Mirrors the single-tenant/no-PocketBase configuration used
-/// by the in-process endpoint tests (`tests/endpoint_tests.rs`), which keeps
-/// `/practice` fully visible with no auth.
-async fn start_test_server(pool: SqlitePool) -> String {
+fn app_data(
+    pool: SqlitePool,
+) -> (
+    web::Data<SqlitePool>,
+    web::Data<AuthConfig>,
+    CsrfMiddlewareConfig,
+) {
     let pool_data = web::Data::new(pool);
     let auth_config = AuthConfig {
         pocketbase_url: "http://127.0.0.1:1".into(),
@@ -191,6 +190,16 @@ async fn start_test_server(pool: SqlitePool) -> String {
         CsrfMiddlewareConfig::double_submit_cookie(b"test-secret-32-bytes-long-for-testing-!!")
             .with_secure(false);
 
+    (pool_data, auth_data, csrf_config)
+}
+
+/// Start a real music-browser server (a real TCP listener, not the
+/// in-process `actix_web::test` harness) on an OS-assigned port, and return
+/// its base URL. Mirrors the single-tenant/no-PocketBase configuration used
+/// by the in-process endpoint tests (`tests/endpoint_tests.rs`), which keeps
+/// `/practice` fully visible with no auth.
+async fn start_test_server(pool: SqlitePool) -> String {
+    let (pool_data, auth_data, csrf_config) = app_data(pool);
     let server = HttpServer::new(move || {
         App::new()
             .app_data(pool_data.clone())
@@ -208,10 +217,68 @@ async fn start_test_server(pool: SqlitePool) -> String {
 }
 
 #[actix_web::test]
+async fn song_files_link_only_to_web_urls() -> Result<(), sqlx::Error> {
+    let (pool, _tmp_db, song_id) = seed_test_db().await;
+    let links = [
+        ("notes_pdf", "HTTPS://example.org/score.pdf"),
+        ("lyrics", "http://example.org/lyrics.txt"),
+        ("backing_track", "https://example.org/backing.mp3"),
+    ];
+    let paths = [
+        ("daw_project", "http-session/demo.cpr"),
+        ("sheet_music", "/scores/part.pdf"),
+        ("other", "file:///scores/local.pdf"),
+    ];
+    for (kind, path) in links.iter().chain(&paths) {
+        sqlx::query("INSERT INTO song_files (song_id, file_type, path) VALUES (?, ?, ?)")
+            .bind(song_id)
+            .bind(kind)
+            .bind(path)
+            .execute(&pool)
+            .await?;
+    }
+
+    let (pool, auth, csrf) = app_data(pool);
+    let app = test::init_service(
+        App::new()
+            .app_data(pool)
+            .app_data(auth)
+            .wrap(CsrfMiddleware::new(csrf))
+            .configure(app::configure_app),
+    )
+    .await;
+
+    for page in ["/practice", "/production"] {
+        let request = test::TestRequest::get().uri(page).to_request();
+        let response = test::call_service(&app, request).await;
+        assert!(
+            response.status().is_success(),
+            "{page}: {}",
+            response.status()
+        );
+        let html = String::from_utf8(test::read_body(response).await.to_vec()).unwrap();
+        for (_, url) in links {
+            assert!(
+                html.contains(&format!(r#"href="{url}" target="_blank""#)),
+                "{page} should link to {url} in a new tab"
+            );
+        }
+        for (_, path) in paths {
+            assert!(html.contains(&format!(">{path}</code>")), "{page}: {path}");
+            assert!(
+                !html.contains(&format!(r#"href="{path}""#)),
+                "{page}: {path}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[actix_web::test]
 async fn opening_lead_sheet_from_practice_page_opens_new_tab() {
     let driver_url = require_browser_or_skip!();
 
-    let (pool, _tmp_db) = seed_test_db().await;
+    let (pool, _tmp_db, _) = seed_test_db().await;
     let base_url = start_test_server(pool).await;
 
     let browser = Browser::from_env();

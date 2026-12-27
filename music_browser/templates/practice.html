@@ -130,7 +130,7 @@
             <div class="file-card">
                 <div style="display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;">
                     <span class="file-type-badge">{{ f.file_type }}</span>
-                    {% if f.path.starts_with("http") %}
+                    {% if f.is_web_url() %}
                         <a href="{{ f.path }}" target="_blank" style="color:var(--accent);font-size:.85rem;word-break:break-all;">{{ f.path }}</a>
                     {% else %}
                         <code style="font-size:.8rem;word-break:break-all;">{{ f.path }}</code>
