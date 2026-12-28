@@ -51,7 +51,8 @@ cmd_up() {
         cp "$workdir/ca/music-browser-ca.mobileconfig" "$workdir/trust/music-browser-ca.mobileconfig"
     LAN_CA_DIR="$workdir/ca" bash "$lan_ca" fingerprint >"$workdir/trust/fingerprint"
 
-    local project="mb-e2e-$(basename "$workdir" | tr -cd 'a-z0-9' | head -c 16)"
+    local project
+    project="mb-e2e-$(basename "$workdir" | tr -cd 'a-z0-9' | head -c 16)"
     cat >"$workdir/fixture.env" <<EOF
 COMPOSE_PROJECT_NAME=$project
 BIND_IP=127.0.0.1
