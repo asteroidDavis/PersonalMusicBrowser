@@ -133,15 +133,15 @@ fn generate_lan_ca_and_leaf(ca_dir: &Path, tls_dir: &Path, trust_dir: &Path, lan
     fs::create_dir_all(trust_dir).expect("create trust dir");
 
     // Copy leaf cert + key for Traefik TLS termination.
-    let leaf_dir = ca_dir.join("leaves").join(HOSTNAME_FQDN);
+    let leaf_dir = ca_dir.join(HOSTNAME_FQDN);
     let fullchain = leaf_dir.join("fullchain.crt");
     let leaf_crt = if fullchain.is_file() {
         fullchain
     } else {
-        leaf_dir.join("server.crt")
+        leaf_dir.join("tls.crt")
     };
     fs::copy(&leaf_crt, tls_dir.join("tls.crt")).expect("copy tls.crt");
-    fs::copy(leaf_dir.join("server.key"), tls_dir.join("tls.key")).expect("copy tls.key");
+    fs::copy(leaf_dir.join("tls.key"), tls_dir.join("tls.key")).expect("copy tls.key");
 
     // Copy public-only trust artifacts for /trust.
     fs::copy(ca_dir.join("ca.crt"), trust_dir.join("ca.crt")).expect("copy ca.crt");
@@ -155,8 +155,7 @@ fn generate_lan_ca_and_leaf(ca_dir: &Path, tls_dir: &Path, trust_dir: &Path, lan
         )
         .expect("copy mobileconfig");
     }
-    fs::write(trust_dir.join("fingerprint.txt"), fingerprint.trim())
-        .expect("write fingerprint.txt");
+    fs::write(trust_dir.join("fingerprint"), fingerprint.trim()).expect("write fingerprint");
 }
 
 struct ControlPlaneStack {
@@ -211,7 +210,7 @@ impl ControlPlaneStack {
 
         let ca_pem = fs::read(trust_dir.join("ca.crt")).expect("read ca.crt");
         let fingerprint =
-            fs::read_to_string(trust_dir.join("fingerprint.txt")).expect("read fingerprint.txt");
+            fs::read_to_string(trust_dir.join("fingerprint")).expect("read fingerprint");
 
         let image_prefix = std::env::var("CONTROL_PLANE_IMAGE_PREFIX").unwrap_or_default();
         let image_tag =

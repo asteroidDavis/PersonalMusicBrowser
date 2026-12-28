@@ -15,7 +15,7 @@ use crate::db::models::*;
 use crate::db::queries;
 use crate::jobs::{
     check_hydration, HydrationStatus, JobQueue, JobRecord, JobStatus, JobStore, Operation,
-    TargetType, WorkflowJob,
+    OperationAvailability, TargetType, WorkflowJob,
 };
 use crate::permissions;
 use crate::pocketbase_client::PocketBaseClient;
@@ -203,6 +203,8 @@ struct BandFormTemplate {
 struct JobsTemplate {
     jobs: Vec<JobRowView>,
     csrf_token: String,
+    /// JSON object: operation -> reason it can't run on this host.
+    unavailable_ops_json: String,
 }
 
 struct JobRowView {
@@ -2574,13 +2576,24 @@ pub async fn practice_priority_update(
 
 pub async fn jobs_list(
     store: web::Data<JobStore>,
+    availability: Option<web::Data<OperationAvailability>>,
     _csrf: actix_csrf_middleware::CsrfToken,
 ) -> actix_web::Result<HttpResponse> {
     log::info!("jobs_list handler called - JobStore and CSRF extraction succeeded");
     let jobs: Vec<JobRowView> = store.list().iter().map(job_to_row).collect();
+    let unavailable: serde_json::Map<String, serde_json::Value> = availability
+        .map(|a| a.unavailable_by_operation())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(op, reason)| (op, serde_json::Value::String(reason)))
+        .collect();
     let tmpl = JobsTemplate {
         jobs,
         csrf_token: _csrf.0,
+        // Rendered inside <script>; keep "</script>" in a reason from closing it.
+        unavailable_ops_json: serde_json::Value::Object(unavailable)
+            .to_string()
+            .replace('<', "\\u003c"),
     };
     let body = tmpl
         .render()
@@ -2619,6 +2632,106 @@ pub async fn job_detail(
 // Handlers — Workflow jobs API
 // ---------------------------------------------------------------------------
 
+fn ensure_operation_available(
+    availability: Option<&OperationAvailability>,
+    operation: &Operation,
+) -> actix_web::Result<()> {
+    match availability.and_then(|a| a.unavailable_reason(operation)) {
+        Some(reason) => Err(actix_web::error::ErrorUnprocessableEntity(format!(
+            "operation {} is unavailable on this host: {reason}",
+            operation.as_str()
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Liveness/readiness probe; public so the gateway and kubelet can reach it.
+pub async fn healthz() -> HttpResponse {
+    HttpResponse::Ok().content_type("text/plain").body("ok")
+}
+
+pub const TRUST_DIR_ENV: &str = "TRUST_DIR";
+
+/// Public LAN CA files served under `/trust/` from `$TRUST_DIR`.
+const TRUST_FILES: &[(&str, &str)] = &[
+    ("ca.crt", "application/x-pem-file"),
+    ("ca.cer", "application/pkix-cert"),
+    (
+        "music-browser-ca.mobileconfig",
+        "application/x-apple-aspen-config",
+    ),
+];
+
+fn trust_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os(TRUST_DIR_ENV).map(std::path::PathBuf::from)
+}
+
+/// How to trust the LAN CA. Reachable over plain HTTP so a device can fetch
+/// the CA before it trusts the HTTPS certificate.
+pub async fn trust_page(req: HttpRequest) -> HttpResponse {
+    let fingerprint = trust_dir()
+        .and_then(|d| std::fs::read_to_string(d.join("fingerprint")).ok())
+        .map(|f| f.trim().replace(['<', '>', '&', '"'], ""))
+        .unwrap_or_default();
+    let host: String = req
+        .connection_info()
+        .host()
+        .split(':')
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-')
+        .collect();
+    if fingerprint.is_empty() {
+        return HttpResponse::NotFound()
+            .content_type("text/plain")
+            .body("no LAN CA configured");
+    }
+    HttpResponse::Ok()
+        .content_type("text/html; charset=utf-8")
+        .body(format!(
+            r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trust the Music Browser LAN CA</title></head><body style="font-family:sans-serif;max-width:40em;margin:auto;padding:1em">
+<h1>Trust the Music Browser LAN CA</h1>
+<p>Before installing, check this fingerprint matches the one your admin gave you:</p>
+<pre style="white-space:pre-wrap;word-break:break-all">{fingerprint}</pre>
+<ul>
+<li><a href="/trust/music-browser-ca.mobileconfig">iPhone / iPad / macOS profile</a> &mdash; on iOS also enable it under Settings &rarr; General &rarr; About &rarr; Certificate Trust Settings.</li>
+<li><a href="/trust/ca.cer">Android / Windows (DER)</a></li>
+<li><a href="/trust/ca.crt">Linux / Firefox (PEM)</a></li>
+</ul>
+<p>Then open <a href="https://{host}/">https://{host}/</a>.</p>
+</body></html>"#
+        ))
+}
+
+pub async fn trust_file(path: web::Path<String>) -> HttpResponse {
+    let name = path.into_inner();
+    let Some((file, mime)) = TRUST_FILES.iter().find(|(f, _)| *f == name) else {
+        return HttpResponse::NotFound().finish();
+    };
+    match trust_dir().and_then(|d| std::fs::read(d.join(file)).ok()) {
+        Some(bytes) => HttpResponse::Ok()
+            .content_type(*mime)
+            .insert_header((
+                "Content-Disposition",
+                format!("attachment; filename=\"{file}\""),
+            ))
+            .body(bytes),
+        None => HttpResponse::NotFound().finish(),
+    }
+}
+
+/// `music-operations --list-operations` as probed at startup.
+pub async fn operations_list(
+    availability: Option<web::Data<OperationAvailability>>,
+) -> HttpResponse {
+    let statuses = availability
+        .map(|a| a.statuses().to_vec())
+        .unwrap_or_default();
+    HttpResponse::Ok().json(statuses)
+}
+
 #[derive(Deserialize)]
 pub struct WorkflowRequest {
     target_type: String,
@@ -2631,6 +2744,7 @@ pub async fn workflows_enqueue(
     req: HttpRequest,
     pocketbase: Option<web::Data<PocketBaseClient>>,
     queue: web::Data<JobQueue>,
+    availability: Option<web::Data<OperationAvailability>>,
     body: web::Json<WorkflowRequest>,
 ) -> actix_web::Result<HttpResponse> {
     let target_type = match body.target_type.as_str() {
@@ -2648,6 +2762,7 @@ pub async fn workflows_enqueue(
     let operation = Operation::parse(&body.operation).ok_or_else(|| {
         actix_web::error::ErrorBadRequest(format!("unknown operation: {}", body.operation))
     })?;
+    ensure_operation_available(availability.as_ref().map(|a| a.get_ref()), &operation)?;
 
     permissions::authorize_workflow_target(
         &req,
@@ -2979,6 +3094,10 @@ pub async fn group_share_create(
 pub fn configure_app(cfg: &mut web::ServiceConfig) {
     cfg
         // Auth
+        .route("/healthz", web::get().to(healthz))
+        .route("/trust", web::get().to(trust_page))
+        .route("/trust/{file}", web::get().to(trust_file))
+        .route("/api/operations", web::get().to(operations_list))
         .route("/login", web::get().to(auth::login_view))
         .route("/login", web::post().to(auth::login_submit))
         .route("/signup", web::get().to(auth::signup_view))
@@ -3168,6 +3287,7 @@ pub async fn workflows_enqueue_upload(
     req: HttpRequest,
     pocketbase: Option<web::Data<PocketBaseClient>>,
     queue: web::Data<JobQueue>,
+    availability: Option<web::Data<OperationAvailability>>,
     MultipartForm(form): MultipartForm<WorkflowUploadForm>,
 ) -> actix_web::Result<HttpResponse> {
     let target_type_str = form.target_type.into_inner();
@@ -3187,6 +3307,7 @@ pub async fn workflows_enqueue_upload(
     let operation = Operation::parse(&op_str).ok_or_else(|| {
         actix_web::error::ErrorBadRequest(format!("unknown operation: {}", op_str))
     })?;
+    ensure_operation_available(availability.as_ref().map(|a| a.get_ref()), &operation)?;
 
     let mut target_id_or_path = form.target_id_or_path.into_inner();
     let caller_supplied = form.audio_file.is_some();

@@ -1,0 +1,92 @@
+{{- if .Values.ingress.enabled }}
+{{- $host := .Values.hostname }}
+{{- $pbHost := printf "pb.%s" $host }}
+# Traefik OSS ingress resources (bundled with K3s).
+apiVersion: traefik.io/v1alpha1
+kind: TLSOption
+metadata:
+  name: music-browser-tls-opts
+  labels: {{- include "music-browser.labels" . | nindent 4 }}
+spec:
+  minVersion: {{ .Values.ingress.minTlsVersion }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: music-browser-https-redirect
+  labels: {{- include "music-browser.labels" . | nindent 4 }}
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: music-browser-security-headers
+  labels: {{- include "music-browser.labels" . | nindent 4 }}
+spec:
+  headers:
+    stsSeconds: {{ .Values.ingress.securityHeaders.hstsSeconds }}
+    stsIncludeSubdomains: {{ .Values.ingress.securityHeaders.includeSubdomains }}
+    stsPreload: false
+    contentTypeNosniff: true
+    frameDeny: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: music-browser-http
+  labels: {{- include "music-browser.labels" . | nindent 4 }}
+spec:
+  entryPoints:
+    - web
+  routes:
+    {{- if .Values.trust.configMap }}
+    # /trust stays on plain HTTP so devices can download the LAN CA before trusting HTTPS.
+    - match: Host(`{{ $host }}`) && PathPrefix(`/trust`)
+      kind: Rule
+      priority: 100
+      services:
+        - name: music-browser
+          port: {{ .Values.musicBrowser.port }}
+    {{- end }}
+    - match: Host(`{{ $host }}`){{- if .Values.ingress.exposePocketbase }} || Host(`{{ $pbHost }}`){{- end }}
+      kind: Rule
+      priority: 10
+      middlewares:
+        - name: music-browser-https-redirect
+      services:
+        - name: music-browser
+          port: {{ .Values.musicBrowser.port }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: music-browser-https
+  labels: {{- include "music-browser.labels" . | nindent 4 }}
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`{{ $host }}`)
+      kind: Rule
+      middlewares:
+        - name: music-browser-security-headers
+      services:
+        - name: music-browser
+          port: {{ .Values.musicBrowser.port }}
+    {{- if .Values.ingress.exposePocketbase }}
+    - match: Host(`{{ $pbHost }}`)
+      kind: Rule
+      middlewares:
+        - name: music-browser-security-headers
+      services:
+        - name: pocketbase
+          port: {{ .Values.pocketbase.port }}
+    {{- end }}
+  tls:
+    secretName: {{ .Values.ingress.tlsSecretName }}
+    options:
+      name: music-browser-tls-opts
+{{- end }}
