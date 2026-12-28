@@ -27,12 +27,11 @@ jobs:
             ~/.cargo/git
             music_browser/target
           key: ${{ runner.os }}-${{ matrix.arch }}-cargo-cp-e2e-${{ hashFiles('music_browser/Cargo.lock') }}
+      - name: ensure PyYAML is installed
+        run: python3 -c "import yaml" 2>/dev/null || (sudo apt-get update && sudo apt-get install -y python3-yaml)
       - name: build local control-plane images
         run: make images PLATFORMS=${{ matrix.platform }} IMAGE_TAG=ci-e2e
       - name: run Rust control-plane E2E tests
-        # Non-blocking during test-first PRs so failing tests can merge without
-        # breaking existing CI/CD. Flipped to false when the Compose translator lands.
-        continue-on-error: true
         env:
           CONTROL_PLANE_IMAGE_TAG: ci-e2e
         run: |
