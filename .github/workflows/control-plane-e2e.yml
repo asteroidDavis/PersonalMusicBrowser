@@ -1,0 +1,41 @@
+name: Control Plane E2E (VM)
+
+on:
+  push:
+    branches: [main, "feature/*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  control-plane-e2e:
+    name: Control Plane E2E (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    # Non-blocking during test-first PRs so failing tests can merge without
+    # breaking existing CI/CD. Flipped to false when the Compose translator lands.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, platform: linux/amd64, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, platform: linux/arm64, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            music_browser/target
+          key: ${{ runner.os }}-${{ matrix.arch }}-cargo-cp-e2e-${{ hashFiles('music_browser/Cargo.lock') }}
+      - name: build local control-plane images
+        run: make images PLATFORMS=${{ matrix.platform }} IMAGE_TAG=ci-e2e
+      - name: run Rust control-plane E2E tests
+        env:
+          CONTROL_PLANE_IMAGE_TAG: ci-e2e
+        run: |
+          cargo test --manifest-path music_browser/Cargo.toml \
+            --test control_plane_e2e_tests \
+            -- --ignored --test-threads=1 --nocapture
