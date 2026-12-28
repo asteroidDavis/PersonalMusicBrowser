@@ -162,13 +162,16 @@ if [ -n "${SSH_OPTS:-}" ]; then
 fi
 
 log "Preparing $REMOTE_DIR on $HOST"
+# shellcheck disable=SC2029
 ssh "${SSH_ARGS[@]}" "$HOST" \
     "mkdir -p '$REMOTE_DIR/tls' '$REMOTE_DIR/trust' '$REMOTE_DIR/data/app' '$REMOTE_DIR/data/pb' && chmod 0777 '$REMOTE_DIR/data/app' '$REMOTE_DIR/data/pb'"
 
 log "Syncing Compose bundle, leaf TLS cert, and public /trust files to $HOST:$REMOTE_DIR"
+# shellcheck disable=SC2029
 tar -C "$BUNDLE_DIR" -cf - . | ssh "${SSH_ARGS[@]}" "$HOST" "tar -C '$REMOTE_DIR' -xf -"
 
 log "Pulling images and starting control plane on $HOST"
+# shellcheck disable=SC2029
 ssh "${SSH_ARGS[@]}" "$HOST" \
     "cd '$REMOTE_DIR' && docker compose pull && docker compose up -d --wait --wait-timeout 120"
 
