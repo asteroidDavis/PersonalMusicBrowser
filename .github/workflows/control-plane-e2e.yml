@@ -27,6 +27,15 @@ jobs:
             ~/.cargo/git
             music_browser/target
           key: ${{ runner.os }}-${{ matrix.arch }}-cargo-cp-e2e-${{ hashFiles('music_browser/Cargo.lock') }}
+      - name: install E2E CLI tools (jq, yq, dig, envsubst)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq jq dnsutils gettext-base
+          if ! command -v yq >/dev/null 2>&1; then
+            sudo curl -fsSL -o /usr/local/bin/yq \
+              "https://github.com/mikefarah/yq/releases/download/v4.45.1/yq_linux_${{ matrix.arch }}"
+            sudo chmod +x /usr/local/bin/yq
+          fi
       - name: build local control-plane images
         run: make images PLATFORMS=${{ matrix.platform }} IMAGE_TAG=ci-e2e
       - name: run Rust control-plane E2E tests
@@ -35,6 +44,7 @@ jobs:
         continue-on-error: true
         env:
           CONTROL_PLANE_IMAGE_TAG: ci-e2e
+          TLS_EMAIL: ${{ secrets.TLS_EMAIL }}
         run: |
           cargo test --manifest-path music_browser/Cargo.toml \
             --test control_plane_e2e_tests \
