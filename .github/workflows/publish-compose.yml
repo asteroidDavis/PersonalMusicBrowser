@@ -6,7 +6,6 @@ on:
     paths:
       - "deploy/helm/**"
       - "deploy/compose/**"
-      - "deploy/tls/**"
       - ".github/workflows/publish-compose.yml"
   workflow_dispatch:
 
@@ -17,17 +16,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: ensure PyYAML is installed
-        run: python3 -c "import yaml" 2>/dev/null || (sudo apt-get update && sudo apt-get install -y python3-yaml)
+      - name: install yq and envsubst
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gettext-base
+          if ! command -v yq >/dev/null 2>&1; then
+            sudo curl -fsSL -o /usr/local/bin/yq \
+              "https://github.com/mikefarah/yq/releases/download/v4.45.1/yq_linux_amd64"
+            sudo chmod +x /usr/local/bin/yq
+          fi
 
       - name: render bridge-network Compose bundle
         run: |
           mkdir -p dist/compose
           deploy/compose/render.sh --out dist/compose
           cp deploy/compose/deploy.sh dist/compose/deploy.sh
-          cp deploy/tls/lan-ca.sh dist/compose/lan-ca.sh
-          cp deploy/tls/README.md dist/compose/TLS.md
-          chmod +x dist/compose/deploy.sh dist/compose/lan-ca.sh
+          chmod +x dist/compose/deploy.sh
           cat >dist/compose/README.md <<'EOF'
           # PersonalMusicBrowser Docker Compose Control Plane
 
@@ -36,13 +40,15 @@ jobs:
           ## Deploy via SSH (1 script)
 
           ```bash
-          HOST=user@192.168.1.50 LAN_IP=192.168.1.50 ./deploy.sh
+          HOST=user@192.168.1.50 LAN_IP=192.168.1.50 TLS_EMAIL=you@example.com ./deploy.sh
           ```
 
-          See `TLS.md` for LAN CA device trust instructions (`/trust`).
+          TLS certificates for `music-browser.nateadavis.com` are obtained and renewed by the bundled `certbot` service (`--profile certbot`), and CoreDNS serves local DNS records for the control plane.
           EOF
 
       - name: validate rendered docker-compose.yml
+        env:
+          TLS_EMAIL: ${{ secrets.TLS_EMAIL || 'ci-validate@example.invalid' }}
         run: docker compose --env-file dist/compose/.env.example -f dist/compose/docker-compose.yml config >/dev/null
 
       - name: upload rendered Compose bundle artifact
