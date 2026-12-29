@@ -1,0 +1,43 @@
+# Generated from deploy/helm/music-browser/values*.yaml.
+tls:
+  options:
+    default:
+      minVersion: ${RENDER_MIN_TLS}
+  certificates:
+    - certFile: /etc/letsencrypt/live/${RENDER_HOSTNAME}/fullchain.pem
+      keyFile: /etc/letsencrypt/live/${RENDER_HOSTNAME}/privkey.pem
+
+http:
+  middlewares:
+    https-redirect:
+      redirectScheme:
+        scheme: https
+        permanent: true
+    security-headers:
+      headers:
+        stsSeconds: ${RENDER_HSTS_SECONDS}
+        stsIncludeSubdomains: ${RENDER_HSTS_SUBDOMAINS}
+        stsPreload: false
+        contentTypeNosniff: true
+        frameDeny: true
+
+  routers:
+    music-browser-http:
+      entryPoints: [web]
+      rule: "Host(`${RENDER_HOSTNAME}`)"
+      priority: 10
+      middlewares: [https-redirect]
+      service: music-browser
+    music-browser-https:
+      entryPoints: [websecure]
+      rule: "Host(`${RENDER_HOSTNAME}`)"
+      middlewares: [security-headers]
+      service: music-browser
+      tls:
+        options: default
+
+  services:
+    music-browser:
+      loadBalancer:
+        servers:
+          - url: "http://music-browser:${RENDER_MB_PORT}"

@@ -39,9 +39,6 @@ jobs:
       - name: build local control-plane images
         run: make images PLATFORMS=${{ matrix.platform }} IMAGE_TAG=ci-e2e
       - name: run Rust control-plane E2E tests
-        # Non-blocking during test-first PRs so failing tests can merge without
-        # breaking existing CI/CD. Flipped to false when the Compose translator lands.
-        continue-on-error: true
         env:
           CONTROL_PLANE_IMAGE_TAG: ci-e2e
           TLS_EMAIL: ${{ secrets.TLS_EMAIL }}
