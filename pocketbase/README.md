@@ -25,57 +25,18 @@ Make sure your `.env` matches:
 POCKETBASE_URL=http://127.0.0.1:8090
 ```
 
-## HTTPS (optional: self-signed CA, Istio on k3d)
+## HTTPS (Docker Compose Control Plane)
 
-PocketBase has no `--cert`/`--key` flags (its `--https` flag only obtains Let's Encrypt certificates for public domains), so the optional `-k3d` targets terminate HTTPS in front of it with an Istio ingress gateway on a local [k3d](https://k3d.io) cluster:
-
-
-```text
-client --HTTPS (local CA)--> Istio ingress gateway --Istio mTLS (STRICT)--> PocketBase :8090
-```
-
-Requires `docker`, `k3d`, `kubectl`, and [`istioctl`](https://istio.io/latest/docs/setup/getting-started/#download).
+For HTTPS with Traefik OSS, Certbot/ACME TLS, and CoreDNS (replacing the deprecated k3d/Istio local setup), run the full control-plane stack via Docker Compose:
 
 ```bash
-make pocketbase-run-k3d     # creates cluster, installs Istio, deploys PocketBase
-make pocketbase-stop-k3d    # stops the cluster; data stays in pocketbase/pb_data
-make pocketbase-delete-k3d  # deletes the cluster; data stays in pocketbase/pb_data
+make images
+make start
+# when finished:
+make stop
 ```
 
-`make pocketbase-run-k3d` first runs `make pocketbase-cert`, which creates a self-signed local CA (`pocketbase/ca.crt`) and a `localhost`/`127.0.0.1` server certificate issued by it (`pocketbase/localhost.crt`). PocketBase is then served at `https://127.0.0.1:8090` (admin UI: `https://127.0.0.1:8090/_/`). The pod runs the official PocketBase release (checksum verified) against this directory's `pb_data` and `pb_migrations`, so data is shared with `make pocketbase-run` (run only one at a time).
-
-Overrides: `K3D_CLUSTER`, `POCKETBASE_HTTPS_PORT`, `POCKETBASE_VERSION`, `ISTIO_PROFILE` (see `k3d/pocketbase-k3d.sh`). The host port is fixed when the cluster is created, so to change `POCKETBASE_HTTPS_PORT` run `make pocketbase-delete-k3d` first.
-
-make pocketbase-run    # creates PocketBase process
-make pocketbase-stop   # stops the process; data stays in pocketbase/pb_data
-```
-
-`make pocketbase-run` serves PocketBase at `https://127.0.0.1:8090` (admin UI: `https://127.0.0.1:8090/_/`). The pod runs the official PocketBase release (checksum verified) against this directory's `pb_data` and `pb_migrations`, so data is shared with `make pocketbase-run-insecure` (run only one at a time).
-
-Create a superuser:
-
-```bash
-kubectl --context k3d-music-browser -n pocketbase exec deploy/pocketbase -c pocketbase -- \
-  /opt/pb/pocketbase superuser upsert --dir /pocketbase/pb_data <email> <password>
-```
-
-Run the music browser over HTTPS against it (also generates `music_browser/certs/` if missing):
-
-```bash
-make rust-run-k3d
-```
-
-which is equivalent to setting:
-
-```env
-HTTPS_ENABLED=true
-CSRF_COOKIE_SECURE=true
-AUTH_COOKIE_SECURE=true
-POCKETBASE_URL=https://127.0.0.1:8090
-POCKETBASE_CA_CERT=../pocketbase/ca.crt
-```
-
-Import `pocketbase/ca.crt` into your browser/OS trust store to open the PocketBase admin UI without warnings.
+See `deploy/compose/README.md` for local options, CoreDNS routing (`music-browser.nateadavis.com`), and SSH deployment.
 
 Create the first admin user in the PocketBase admin UI, then create/enable the `users` auth collection.
 
