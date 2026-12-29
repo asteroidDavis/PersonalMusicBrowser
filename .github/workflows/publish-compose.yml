@@ -1,0 +1,85 @@
+name: Publish Docker Compose Bundle
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deploy/helm/**"
+      - "deploy/compose/**"
+      - ".github/workflows/publish-compose.yml"
+  workflow_dispatch:
+
+jobs:
+  publish-compose:
+    name: Render and push Compose bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install yq and envsubst
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gettext-base
+          if ! command -v yq >/dev/null 2>&1; then
+            sudo curl -fsSL -o /usr/local/bin/yq \
+              "https://github.com/mikefarah/yq/releases/download/v4.45.1/yq_linux_amd64"
+            sudo chmod +x /usr/local/bin/yq
+          fi
+
+      - name: render bridge-network Compose bundle
+        run: |
+          mkdir -p dist/compose
+          deploy/compose/render.sh --out dist/compose
+          cp deploy/compose/deploy.sh dist/compose/deploy.sh
+          chmod +x dist/compose/deploy.sh
+          cat >dist/compose/README.md <<'EOF'
+          # PersonalMusicBrowser Docker Compose Control Plane
+
+          Generated automatically from the Helm chart in `asteroidDavis/PersonalMusicBrowser` (`deploy/helm/music-browser`).
+
+          ## Deploy via SSH (1 script)
+
+          ```bash
+          HOST=user@192.168.1.50 LAN_IP=192.168.1.50 TLS_EMAIL=you@example.com ./deploy.sh
+          ```
+
+          TLS certificates for `music-browser.nateadavis.com` are obtained and renewed by the bundled `certbot` service (`--profile certbot`), and CoreDNS serves local DNS records for the control plane.
+          EOF
+
+      - name: validate rendered docker-compose.yml
+        env:
+          TLS_EMAIL: ${{ secrets.TLS_EMAIL || 'ci-validate@example.invalid' }}
+        run: docker compose --env-file dist/compose/.env.example -f dist/compose/docker-compose.yml config >/dev/null
+
+      - name: upload rendered Compose bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-browser-compose-bundle
+          path: dist/compose
+
+      # Cross-repo push placeholder: configure COMPOSE_REPO_DEPLOY_TOKEN (fine-grained PAT
+      # with Contents: write on asteroidDavis/PersonalMusicBrowser-DockerCompose) in repo
+      # Actions secrets to enable automatic pushes.
+      - name: push bundle to PersonalMusicBrowser-DockerCompose
+        env:
+          COMPOSE_REPO_DEPLOY_TOKEN: ${{ secrets.COMPOSE_REPO_DEPLOY_TOKEN }}
+          TARGET_REPO: asteroidDavis/PersonalMusicBrowser-DockerCompose
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$COMPOSE_REPO_DEPLOY_TOKEN" ]; then
+            echo "COMPOSE_REPO_DEPLOY_TOKEN secret not configured; skipping cross-repo push (bundle uploaded as artifact)."
+            exit 0
+          fi
+          git clone --depth 1 "https://x-access-token:${COMPOSE_REPO_DEPLOY_TOKEN}@github.com/${TARGET_REPO}.git" target-repo
+          find target-repo -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          cp -R dist/compose/. target-repo/
+          cd target-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to publish."
+            exit 0
+          fi
+          git commit -m "chore: sync Compose bundle from PersonalMusicBrowser@${SOURCE_SHA:0:7}"
+          git push origin HEAD:main
