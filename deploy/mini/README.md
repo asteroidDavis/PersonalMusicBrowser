@@ -5,9 +5,8 @@ of RAM, slow disks, LAN only (a NAS, mini PC or single-board computer).
 `preflight.sh` checks whether a host can run the music browser stack and which
 platform to use:
 
-1. k3d on the host's Docker (primary)
-2. a preinstalled k3s
-3. Docker Compose (fallback)
+1. Docker Compose on the host's Docker (MVP control plane; see `deploy/compose/README.md`)
+2. A preinstalled native K3s cluster (multi-node / Helm deployment)
 
 It is POSIX `sh` (BusyBox firmware works) and read-only: it installs nothing
 and changes no OS, firewall, DNS or storage settings.
