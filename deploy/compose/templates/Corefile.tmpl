@@ -1,0 +1,12 @@
+# Generated from deploy/helm/music-browser/values*.yaml.
+.:5353 {
+    hosts {
+        ${RENDER_LAN_IP} ${RENDER_HOSTNAME}
+        fallthrough
+    }
+    forward . ${RENDER_UPSTREAMS}
+    cache 300
+    errors
+    health :8080
+    ready :8181
+}

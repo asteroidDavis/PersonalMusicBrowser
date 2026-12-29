@@ -1,0 +1,22 @@
+# Generated from deploy/helm/music-browser/values*.yaml.
+entryPoints:
+  web:
+    address: ":8080"
+  websecure:
+    address: ":8443"
+  ping:
+    address: ":8082"
+
+ping:
+  entryPoint: ping
+
+providers:
+  file:
+    filename: /etc/traefik/dynamic.yml
+    watch: true
+
+accessLog:
+  format: ${RENDER_ACCESS_LOG_FORMAT}
+
+log:
+  level: INFO
