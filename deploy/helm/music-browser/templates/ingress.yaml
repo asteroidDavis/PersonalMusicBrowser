@@ -2,6 +2,24 @@
 {{- $host := .Values.hostname }}
 {{- $pbHost := printf "pb.%s" $host }}
 # Traefik OSS ingress resources (bundled with K3s).
+{{- if .Values.tls.certManagerClusterIssuer }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: music-browser-tls
+  labels: {{- include "music-browser.labels" . | nindent 4 }}
+spec:
+  secretName: {{ .Values.tls.secretName }}
+  issuerRef:
+    name: {{ .Values.tls.certManagerClusterIssuer }}
+    kind: ClusterIssuer
+  dnsNames:
+    - {{ $host | quote }}
+    {{- if .Values.ingress.exposePocketbase }}
+    - {{ $pbHost | quote }}
+    {{- end }}
+---
+{{- end }}
 apiVersion: traefik.io/v1alpha1
 kind: TLSOption
 metadata:
@@ -42,15 +60,6 @@ spec:
   entryPoints:
     - web
   routes:
-    {{- if .Values.trust.configMap }}
-    # /trust stays on plain HTTP so devices can download the LAN CA before trusting HTTPS.
-    - match: Host(`{{ $host }}`) && PathPrefix(`/trust`)
-      kind: Rule
-      priority: 100
-      services:
-        - name: music-browser
-          port: {{ .Values.musicBrowser.port }}
-    {{- end }}
     - match: Host(`{{ $host }}`){{- if .Values.ingress.exposePocketbase }} || Host(`{{ $pbHost }}`){{- end }}
       kind: Rule
       priority: 10
@@ -86,7 +95,7 @@ spec:
           port: {{ .Values.pocketbase.port }}
     {{- end }}
   tls:
-    secretName: {{ .Values.ingress.tlsSecretName }}
+    secretName: {{ .Values.tls.secretName }}
     options:
       name: music-browser-tls-opts
 {{- end }}
