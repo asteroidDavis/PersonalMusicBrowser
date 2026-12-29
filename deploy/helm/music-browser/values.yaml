@@ -1,7 +1,7 @@
 # Defaults assume a cluster with spare resources. Small hosts layer
 # values-mini.yaml (+ values-mini-<arch>.yaml) on top.
 
-hostname: music.home.arpa
+hostname: music-browser.nateadavis.com
 
 image:
   registry: ghcr.io/asteroiddavis
@@ -57,16 +57,21 @@ csrfSecret:
   # Generated once and kept across upgrades when empty.
   value: ""
 
-trust:
-  # Name of the ConfigMap holding public LAN CA files (from deploy/tls/lan-ca.sh publish).
-  configMap: ""
+tls:
+  # K8s Secret populated by cert-manager (or mounted by Certbot in Compose).
+  secretName: music-browser-tls
+  # Optional cert-manager ClusterIssuer name (empty = Secret managed externally).
+  certManagerClusterIssuer: ""
+  # Certbot image used by the build-time Compose translator.
+  # TLS_EMAIL is provided via environment/secret at runtime, never stored here.
+  certbotImage: certbot/certbot:latest
+  acmeServer: https://acme-v02.api.letsencrypt.org/directory
 
 ingress:
   enabled: true
   # Pinned Traefik OSS image used by the build-time Compose translator.
   image: traefik:v3.6
   className: traefik
-  tlsSecretName: music-browser-tls
   minTlsVersion: VersionTLS13
   httpPort: 80
   httpsPort: 443
@@ -86,7 +91,7 @@ lanDns:
   enabled: false
   image: coredns/coredns:1.12.1
   # Answers for these names; everything else is forwarded.
-  records: {}        # {music.home.arpa: 10.0.0.124}
+  records: {}        # {music-browser.nateadavis.com: 10.0.0.124}
   upstreams: [1.1.1.1, 9.9.9.9]
   service:
     type: LoadBalancer
