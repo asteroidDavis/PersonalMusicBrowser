@@ -45,7 +45,7 @@ services:
       - --agree-tos
       - --standalone
       - --email
-      - "${TLS_EMAIL:?TLS_EMAIL must be set in environment or .env}"
+      - "${TLS_EMAIL:-}"
       - --server
       - "${ACME_SERVER:-${RENDER_ACME_SERVER}}"
       - -d
