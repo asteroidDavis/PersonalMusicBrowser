@@ -18,6 +18,7 @@ BIND_IP="${BIND_IP:-127.0.0.1}"
 HTTP_PORT="${HTTP_PORT:-8080}"
 HTTPS_PORT="${HTTPS_PORT:-8443}"
 DNS_PORT="${DNS_PORT:-1053}"
+POCKETBASE_PORT="${POCKETBASE_PORT:-8090}"
 IMAGE_PREFIX="${IMAGE_PREFIX-}"
 IMAGE_TAG="${IMAGE_TAG:-dev}"
 TLS_EMAIL="${TLS_EMAIL:-}"
@@ -47,6 +48,7 @@ cmd_start() {
     prepare_state_dirs
     render_stack
     configure_local_traefik
+    configure_local_pocketbase
     ensure_csrf_secret
     write_env_file
     ensure_tls_cert
@@ -102,6 +104,15 @@ configure_local_traefik() {
             .http.middlewares.https-redirect.redirectScheme.port = strenv(LOCAL_HTTPS_PORT)
         ' "$dynamic_yml"
     fi
+}
+
+configure_local_pocketbase() {
+    local compose_yml="${STATE_DIR}/stack/docker-compose.yml"
+    local pb_mapping="${BIND_IP}:${POCKETBASE_PORT}:8090"
+
+    PB_PORT_MAPPING="$pb_mapping" yq -i '
+        .services.pocketbase.ports = [strenv(PB_PORT_MAPPING)]
+    ' "$compose_yml"
 }
 
 ensure_csrf_secret() {
@@ -220,13 +231,16 @@ verify_local_health() {
         "${cacert_args[@]}" \
         --resolve "${HOSTNAME_FQDN}:${HTTPS_PORT}:127.0.0.1" \
         "https://${HOSTNAME_FQDN}:${HTTPS_PORT}/healthz" >/dev/null
+    curl -fsS --max-time 15 \
+        "http://127.0.0.1:${POCKETBASE_PORT}/api/health" >/dev/null
 
     echo "Control plane running:"
-    echo "  Browser: https://localhost:${HTTPS_PORT}/ (accept local dev cert warning)"
-    echo "  HTTP:    http://localhost:${HTTP_PORT}/ (redirects to HTTPS)"
-    echo "  Domain:  https://${HOSTNAME_FQDN}:${HTTPS_PORT}/ (CoreDNS at ${BIND_IP}:${DNS_PORT} -> ${LAN_IP})"
+    echo "  Browser:    https://localhost:${HTTPS_PORT}/ (accept local dev cert warning)"
+    echo "  HTTP:       http://localhost:${HTTP_PORT}/ (redirects to HTTPS)"
+    echo "  PocketBase: http://localhost:${POCKETBASE_PORT}/_/ (API: http://localhost:${POCKETBASE_PORT}/)"
+    echo "  Domain:     https://${HOSTNAME_FQDN}:${HTTPS_PORT}/ (CoreDNS at ${BIND_IP}:${DNS_PORT} -> ${LAN_IP})"
     if [[ -f "${STATE_DIR}/acme-root.crt" ]]; then
-        echo "  Local CA: ${STATE_DIR}/acme-root.crt"
+        echo "  Local CA:   ${STATE_DIR}/acme-root.crt"
     fi
 }
 

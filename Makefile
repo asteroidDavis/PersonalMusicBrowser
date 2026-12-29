@@ -46,8 +46,8 @@ pocketbase-run-insecure: pocketbase-run
 
 # Local Docker Compose control plane (Traefik OSS + Certbot/Pebble TLS + CoreDNS + PocketBase + music-browser).
 # Expects a local Docker or Colima daemon to be running. Supports the same options as deploy/compose/deploy.sh:
-# HOSTNAME_FQDN, LAN_IP, BIND_IP, HTTP_PORT, HTTPS_PORT, DNS_PORT, TLS_EMAIL, ACME_SERVER, CSRF_SECRET,
-# IMAGE_PREFIX, IMAGE_TAG, STATE_DIR, PURGE=1. See deploy/compose/README.md.
+# HOSTNAME_FQDN, LAN_IP, BIND_IP, HTTP_PORT, HTTPS_PORT, DNS_PORT, POCKETBASE_PORT, TLS_EMAIL, ACME_SERVER,
+# CSRF_SECRET, IMAGE_PREFIX, IMAGE_TAG, STATE_DIR, PURGE=1. See deploy/compose/README.md.
 start:
 	@IMAGE_PREFIX="$(IMAGE_PREFIX)" IMAGE_TAG="$(IMAGE_TAG)" deploy/compose/local.sh start
 

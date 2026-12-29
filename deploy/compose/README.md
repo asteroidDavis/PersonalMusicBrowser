@@ -30,9 +30,9 @@ The control plane runs on a single Docker bridge network with four core services
    make start
    ```
 
-   By default, `make start` binds to `127.0.0.1` on unprivileged ports (`8080`, `8443`, `1053`), issues a local ACME certificate via an ephemeral Pebble test server + Certbot, enables local browser access at `https://localhost:8443/` (with `http://localhost:8080/` redirecting to HTTPS), and stores state in `.local-control-plane/` (git-ignored).
+   By default, `make start` binds to `127.0.0.1` on unprivileged ports (`8080`, `8443`, `1053`, and `8090` for PocketBase), issues a local ACME certificate via an ephemeral Pebble test server + Certbot, enables local browser access at `https://localhost:8443/` (with `http://localhost:8080/` redirecting to HTTPS) and PocketBase Admin UI at `http://localhost:8090/_/`, and stores state in `.local-control-plane/` (git-ignored).
 
-3. Open **`https://localhost:8443/`** in your browser (accept the local dev certificate warning), or verify via CLI:
+3. Open **`https://localhost:8443/`** in your browser (accept the local dev certificate warning) or **`http://localhost:8090/_/`** for PocketBase Admin UI, or verify via CLI:
 
    ```bash
    curl -k https://localhost:8443/healthz
@@ -64,6 +64,7 @@ All options can be passed as Make arguments (`make start HTTP_PORT=80 HTTPS_PORT
 | `HTTP_PORT` | `8080` | `80` | Host HTTP port (redirects to HTTPS; ACME HTTP-01) |
 | `HTTPS_PORT` | `8443` | `443` | Host HTTPS port |
 | `DNS_PORT` | `1053` | `53` | Host CoreDNS UDP/TCP port |
+| `POCKETBASE_PORT` | `8090` | *(internal only)* | Local host port for PocketBase Admin UI (`/_/`) and API |
 | `IMAGE_PREFIX` | `""` (local images) | `ghcr.io/asteroiddavis/` | Image registry prefix |
 | `IMAGE_TAG` | `dev` | Chart `appVersion` | Image tag |
 | `TLS_EMAIL` | `""` (Pebble local mode) | *required* | Certbot ACME registration email (never commit in plaintext) |
