@@ -46,6 +46,7 @@ cmd_start() {
     require_tools
     prepare_state_dirs
     render_stack
+    configure_local_traefik
     ensure_csrf_secret
     write_env_file
     ensure_tls_cert
@@ -85,6 +86,22 @@ prepare_state_dirs() {
 render_stack() {
     LAN_IP="$LAN_IP" HOSTNAME_FQDN="$HOSTNAME_FQDN" \
         bash "${SCRIPT_DIR}/render.sh" --out "${STATE_DIR}/stack"
+}
+
+configure_local_traefik() {
+    local dynamic_yml="${STATE_DIR}/stack/traefik/dynamic.yml"
+    local local_rule="Host(\`${HOSTNAME_FQDN}\`) || Host(\`localhost\`) || Host(\`127.0.0.1\`)"
+
+    LOCAL_RULE="$local_rule" yq -i '
+        .http.routers.music-browser-http.rule = strenv(LOCAL_RULE) |
+        .http.routers.music-browser-https.rule = strenv(LOCAL_RULE)
+    ' "$dynamic_yml"
+
+    if [[ "$HTTPS_PORT" != "443" ]]; then
+        LOCAL_HTTPS_PORT="$HTTPS_PORT" yq -i '
+            .http.middlewares.https-redirect.redirectScheme.port = strenv(LOCAL_HTTPS_PORT)
+        ' "$dynamic_yml"
+    fi
 }
 
 ensure_csrf_secret() {
@@ -197,14 +214,17 @@ verify_local_health() {
     if [[ -f "${STATE_DIR}/acme-root.crt" ]]; then
         cacert_args=(--cacert "${STATE_DIR}/acme-root.crt")
     fi
+    curl -fsSk --max-time 15 \
+        "https://localhost:${HTTPS_PORT}/healthz" >/dev/null
     curl -fsS --max-time 15 \
         "${cacert_args[@]}" \
         --resolve "${HOSTNAME_FQDN}:${HTTPS_PORT}:127.0.0.1" \
         "https://${HOSTNAME_FQDN}:${HTTPS_PORT}/healthz" >/dev/null
 
     echo "Control plane running:"
-    echo "  HTTPS:   https://${HOSTNAME_FQDN}:${HTTPS_PORT}/"
-    echo "  CoreDNS: ${BIND_IP}:${DNS_PORT} (${HOSTNAME_FQDN} -> ${LAN_IP})"
+    echo "  Browser: https://localhost:${HTTPS_PORT}/ (accept local dev cert warning)"
+    echo "  HTTP:    http://localhost:${HTTP_PORT}/ (redirects to HTTPS)"
+    echo "  Domain:  https://${HOSTNAME_FQDN}:${HTTPS_PORT}/ (CoreDNS at ${BIND_IP}:${DNS_PORT} -> ${LAN_IP})"
     if [[ -f "${STATE_DIR}/acme-root.crt" ]]; then
         echo "  Local CA: ${STATE_DIR}/acme-root.crt"
     fi

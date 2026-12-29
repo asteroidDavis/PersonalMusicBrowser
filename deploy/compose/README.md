@@ -30,11 +30,13 @@ The control plane runs on a single Docker bridge network with four core services
    make start
    ```
 
-   By default, `make start` binds to `127.0.0.1` on unprivileged ports (`8080`, `8443`, `1053`), issues a local ACME certificate via an ephemeral Pebble test server + Certbot, and stores state in `.local-control-plane/` (git-ignored).
+   By default, `make start` binds to `127.0.0.1` on unprivileged ports (`8080`, `8443`, `1053`), issues a local ACME certificate via an ephemeral Pebble test server + Certbot, enables local browser access at `https://localhost:8443/` (with `http://localhost:8080/` redirecting to HTTPS), and stores state in `.local-control-plane/` (git-ignored).
 
-3. Verify HTTPS and CoreDNS locally:
+3. Open **`https://localhost:8443/`** in your browser (accept the local dev certificate warning), or verify via CLI:
 
    ```bash
+   curl -k https://localhost:8443/healthz
+
    curl --cacert .local-control-plane/acme-root.crt \
      --resolve music-browser.nateadavis.com:8443:127.0.0.1 \
      https://music-browser.nateadavis.com:8443/healthz
