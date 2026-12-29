@@ -81,8 +81,8 @@ prepare_state_dirs() {
         "${STATE_DIR}/stack" \
         "${STATE_DIR}/letsencrypt" \
         "${STATE_DIR}/data/app" \
-        "${STATE_DIR}/data/pb"
-    chmod 0777 "${STATE_DIR}/letsencrypt" "${STATE_DIR}/data/app" "${STATE_DIR}/data/pb"
+        "${STATE_DIR}/data/pb/pb_data"
+    chmod 0777 "${STATE_DIR}/letsencrypt" "${STATE_DIR}/data/app" "${STATE_DIR}/data/pb" "${STATE_DIR}/data/pb/pb_data"
 }
 
 render_stack() {
