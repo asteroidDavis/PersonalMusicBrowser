@@ -1,0 +1,6 @@
+apiVersion: v2
+name: music-browser
+description: PersonalMusicBrowser (with music_operations), PocketBase, Traefik OSS TLS ingress, and optional LAN CoreDNS.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

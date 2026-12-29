@@ -2615,6 +2615,11 @@ pub async fn job_detail(
     Ok(HttpResponse::Ok().content_type("text/html").body(body))
 }
 
+/// Liveness/readiness probe; public so ingress and kubelet can reach it.
+pub async fn healthz() -> HttpResponse {
+    HttpResponse::Ok().content_type("text/plain").body("ok")
+}
+
 // ---------------------------------------------------------------------------
 // Handlers — Workflow jobs API
 // ---------------------------------------------------------------------------
@@ -2978,7 +2983,8 @@ pub async fn group_share_create(
 
 pub fn configure_app(cfg: &mut web::ServiceConfig) {
     cfg
-        // Auth
+        // Health & Auth
+        .route("/healthz", web::get().to(healthz))
         .route("/login", web::get().to(auth::login_view))
         .route("/login", web::post().to(auth::login_submit))
         .route("/signup", web::get().to(auth::signup_view))

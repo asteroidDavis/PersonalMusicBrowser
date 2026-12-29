@@ -1,0 +1,101 @@
+# Defaults assume a cluster with spare resources. Small hosts layer
+# values-mini.yaml (+ values-mini-<arch>.yaml) on top.
+
+hostname: music-browser.nateadavis.com
+
+image:
+  registry: ghcr.io/asteroiddavis
+  tag: ""            # defaults to .Chart.AppVersion
+  pullPolicy: IfNotPresent
+
+# kubernetes.io/arch node selector; empty = any.
+arch: ""
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+musicBrowser:
+  replicas: 1        # SQLite + in-memory job queue: keep at 1
+  port: 3000
+  # fsGroup makes a fresh PVC data dir writable by the image's UID 10001.
+  # fsGroup does not apply to hostPath: pre-create that directory on the
+  # host owned by 10001:10001 instead.
+  fsGroup: 10001
+  env:
+    RUST_LOG: info
+    AUTH_REQUIRE_LOGIN: "true"
+  # Read-only library mounts, e.g. {name: music, hostPath: /share/Music, mountPath: /music}
+  musicPaths: []
+  persistence:
+    size: 5Gi
+    storageClass: ""
+    hostPath: ""     # fixed host dir instead of a PVC; must be owned by 10001:10001
+  resources:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+pocketbase:
+  port: 8090
+  # Same story as musicBrowser.fsGroup, for the image's UID 10002.
+  fsGroup: 10002
+  persistence:
+    size: 5Gi
+    storageClass: ""
+    hostPath: ""     # fixed host dir instead of a PVC; must be owned by 10002:10002
+  resources:
+    requests: {cpu: 125m, memory: 128Mi}
+    limits: {memory: 512Mi}
+
+csrfSecret:
+  # Generated once and kept across upgrades when empty.
+  value: ""
+
+tls:
+  # K8s Secret populated by cert-manager (or mounted by Certbot in Compose).
+  secretName: music-browser-tls
+  # Optional cert-manager ClusterIssuer name (empty = Secret managed externally).
+  certManagerClusterIssuer: ""
+  # Certbot image used by the build-time Compose translator.
+  # TLS_EMAIL is provided via environment/secret at runtime, never stored here.
+  certbotImage: certbot/certbot:latest
+  acmeServer: https://acme-v02.api.letsencrypt.org/directory
+
+ingress:
+  enabled: true
+  # Pinned Traefik OSS image used by the build-time Compose translator.
+  image: traefik:v3.6
+  className: traefik
+  minTlsVersion: VersionTLS13
+  httpPort: 80
+  httpsPort: 443
+  # Also route pb.<hostname> to the PocketBase admin UI.
+  exposePocketbase: false
+  accessLog:
+    enabled: true
+    format: json
+  securityHeaders:
+    hstsSeconds: 31536000
+    includeSubdomains: true
+  resources:
+    requests: {cpu: 25m, memory: 48Mi}
+    limits: {memory: 128Mi}
+
+lanDns:
+  enabled: false
+  image: coredns/coredns:1.12.1
+  # Answers for these names; everything else is forwarded.
+  records: {}        # {music-browser.nateadavis.com: 10.0.0.124}
+  upstreams: [1.1.1.1, 9.9.9.9]
+  service:
+    type: LoadBalancer
+    loadBalancerIP: ""
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 128Mi}
