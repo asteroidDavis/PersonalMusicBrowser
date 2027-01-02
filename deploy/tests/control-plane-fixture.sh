@@ -92,8 +92,8 @@ prepare_workdir() {
         "$workdir/stack" \
         "$workdir/certs" \
         "$workdir/data/app" \
-        "$workdir/data/pb"
-    chmod 0777 "$workdir/certs" "$workdir/data/app" "$workdir/data/pb"
+        "$workdir/data/pb/pb_data"
+    chmod 0777 "$workdir/certs" "$workdir/data/app" "$workdir/data/pb" "$workdir/data/pb/pb_data"
 }
 
 render_stack() {

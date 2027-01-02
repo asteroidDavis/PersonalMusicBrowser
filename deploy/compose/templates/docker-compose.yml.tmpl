@@ -80,7 +80,9 @@ services:
     mem_limit: ${RENDER_PB_MEM_LIMIT}
     tmpfs: ["/tmp"]
     volumes:
-      - "${DATA_DIR:-./data}/pb:/pb_data"
+      # Migrations are baked into the image from the git-tracked
+      # pocketbase/pb_migrations (CI seed stripped); do not bind-mount them.
+      - "${DATA_DIR:-./data}/pb/pb_data:/pb_data"
     networks: [control-plane]
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:${RENDER_PB_PORT}/api/health"]

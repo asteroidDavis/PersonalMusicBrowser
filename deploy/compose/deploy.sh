@@ -99,7 +99,7 @@ EOF
 
 prepare_remote_dirs() {
     # shellcheck disable=SC2029
-    run_ssh "mkdir -p '${REMOTE_DIR}/data/app' '${REMOTE_DIR}/data/pb' '${REMOTE_DIR}/letsencrypt' && \
+    run_ssh "mkdir -p '${REMOTE_DIR}/data/app' '${REMOTE_DIR}/data/pb/pb_data' '${REMOTE_DIR}/letsencrypt' && \
         chown -R 10001:10001 '${REMOTE_DIR}/data/app' && \
         chown -R 10002:10002 '${REMOTE_DIR}/data/pb'"
 }
